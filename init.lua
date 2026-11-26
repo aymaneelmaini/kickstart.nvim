@@ -1,3 +1,5 @@
+vim.loader.enable()
+
 vim.g.mapleader = ' '
 vim.g.maplocalleader = ' '
 
@@ -150,14 +152,60 @@ require('lazy').setup({
                 topdelete = { text = '█' },
                 changedelete = { text = '█' },
             },
-            current_line_blame = true, -- Enable inline blame by default
+            current_line_blame = true,
             current_line_blame_opts = {
                 virt_text = true,
-                virt_text_pos = 'eol', -- 'eol' | 'overlay' | 'right_align'
-                delay = 300, -- Delay in ms before showing blame
+                virt_text_pos = 'eol',
+                delay = 300,
                 ignore_whitespace = false,
             },
             current_line_blame_formatter = '<author>, <author_time:%Y-%m-%d> - <summary>',
+            on_attach = function(bufnr)
+                local gs = require 'gitsigns'
+
+                local function map(mode, l, r, opts)
+                    opts = opts or {}
+                    opts.buffer = bufnr
+                    vim.keymap.set(mode, l, r, opts)
+                end
+
+                -- Navigation
+                map('n', ']c', function()
+                    if vim.wo.diff then
+                        vim.cmd.normal { ']c', bang = true }
+                    else
+                        gs.nav_hunk 'next'
+                    end
+                end, { desc = 'Jump to next git [c]hange' })
+
+                map('n', '[c', function()
+                    if vim.wo.diff then
+                        vim.cmd.normal { '[c', bang = true }
+                    else
+                        gs.nav_hunk 'prev'
+                    end
+                end, { desc = 'Jump to previous git [c]hange' })
+
+                -- Actions
+                map('v', '<leader>hs', function() gs.stage_hunk { vim.fn.line '.', vim.fn.line 'v' } end, { desc = 'git [s]tage hunk' })
+                map('v', '<leader>hr', function() gs.reset_hunk { vim.fn.line '.', vim.fn.line 'v' } end, { desc = 'git [r]eset hunk' })
+                map('n', '<leader>hs', gs.stage_hunk, { desc = 'git [s]tage hunk' })
+                map('n', '<leader>hr', gs.reset_hunk, { desc = 'git [r]eset hunk' })
+                map('n', '<leader>hS', gs.stage_buffer, { desc = 'git [S]tage buffer' })
+                map('n', '<leader>hR', gs.reset_buffer, { desc = 'git [R]eset buffer' })
+                map('n', '<leader>hp', gs.preview_hunk, { desc = 'git [p]review hunk' })
+                map('n', '<leader>hi', gs.preview_hunk_inline, { desc = 'git preview hunk [i]nline' })
+                map('n', '<leader>hb', function() gs.blame_line { full = true } end, { desc = 'git [b]lame line' })
+                map('n', '<leader>hd', gs.diffthis, { desc = 'git [d]iff against index' })
+                map('n', '<leader>hD', function() gs.diffthis '~' end, { desc = 'git [D]iff against last commit' })
+                map('n', '<leader>hQ', function() gs.setqflist 'all' end, { desc = 'git hunk [Q]uickfix (all files)' })
+                map('n', '<leader>hq', gs.setqflist, { desc = 'git hunk [q]uickfix (this file)' })
+                -- Toggles
+                map('n', '<leader>tb', gs.toggle_current_line_blame, { desc = '[T]oggle git show [b]lame line' })
+                map('n', '<leader>tw', gs.toggle_word_diff, { desc = '[T]oggle git intra-line [w]ord diff' })
+                -- Text object
+                map({ 'o', 'x' }, 'ih', gs.select_hunk, { desc = 'text object [i]nside [h]unk' })
+            end,
         },
     },
 
@@ -243,8 +291,9 @@ require('lazy').setup({
             vim.keymap.set('n', '<leader>sk', builtin.keymaps, { desc = '[S]earch [K]eymaps' })
             vim.keymap.set('n', '<leader>sf', builtin.find_files, { desc = '[S]earch [F]iles' })
             vim.keymap.set('n', '<leader>ss', builtin.builtin, { desc = '[S]earch [S]elect Telescope' })
-            vim.keymap.set('n', '<leader>sw', builtin.grep_string, { desc = '[S]earch current [W]ord' })
+            vim.keymap.set({ 'n', 'v' }, '<leader>sw', builtin.grep_string, { desc = '[S]earch current [W]ord' })
             vim.keymap.set('n', '<leader>sg', builtin.live_grep, { desc = '[S]earch by [G]rep' })
+            vim.keymap.set('n', '<leader>sc', builtin.commands, { desc = '[S]earch [C]ommands' })
             vim.keymap.set('n', '<leader>sd', builtin.diagnostics, { desc = '[S]earch [D]iagnostics' })
             vim.keymap.set('n', '<leader>sr', builtin.resume, { desc = '[S]earch [R]esume' })
             vim.keymap.set('n', '<leader>s.', builtin.oldfiles, { desc = '[S]earch Recent Files ("." for repeat)' })
@@ -265,7 +314,7 @@ require('lazy').setup({
             end, { desc = '[S]earch [/] in Open Files' })
 
             vim.keymap.set('n', '<leader>sn', function()
-                builtin.find_files { cwd = vim.fn.stdpath 'config' }
+                builtin.find_files { cwd = vim.fn.stdpath 'config', follow = true }
             end, { desc = '[S]earch [N]eovim files' })
         end,
     },
@@ -398,6 +447,7 @@ require('lazy').setup({
             -- }
 
             vim.diagnostic.config {
+                update_in_insert = false,
                 severity_sort = true,
 
                 float = {
@@ -418,6 +468,17 @@ require('lazy').setup({
                 -- Disable virtual text for warnings/info/hints
                 virtual_text = {
                     severity = { min = vim.diagnostic.severity.ERROR },
+                },
+
+                -- Auto-open float when jumping to a diagnostic
+                jump = {
+                    on_jump = function(_, bufnr)
+                        vim.diagnostic.open_float {
+                            bufnr = bufnr,
+                            scope = 'cursor',
+                            focus = false,
+                        }
+                    end,
                 },
             }
 
@@ -787,7 +848,11 @@ require('lazy').setup({
             --  - va)  - [V]isually select [A]round [)]paren
             --  - yinq - [Y]ank [I]nside [N]ext [Q]uote
             --  - ci'  - [C]hange [I]nside [']quote
-            require('mini.ai').setup { n_lines = 500 }
+            require('mini.ai').setup {
+                -- Avoid conflicts with nvim 0.12+ treesitter incremental selection
+                mappings = { around_next = 'aa', inside_next = 'ii' },
+                n_lines = 500,
+            }
 
             -- Add/delete/replace surroundings (brackets, quotes, etc.)
             --
